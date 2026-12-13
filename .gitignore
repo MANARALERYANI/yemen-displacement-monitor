@@ -1,0 +1,20 @@
+.env
+scripts/dtm_key.txt
+scripts/discover_output.txt
+__pycache__/
+*.pyc
+.DS_Store
+.venv/
+env/
+
+# node / vite
+node_modules/
+dist/
+# generated from data/data.json by sync-data.mjs at build time
+public/data/
+*.log
+
+scripts/refresh_run.log
+data/data.backup-*.json
+data/data.4countries-*.json
+.devserver.log

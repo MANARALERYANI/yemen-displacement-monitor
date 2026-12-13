@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>MENA Displacement Monitor</title>
+  <meta name="description" content="Interactive IOM DTM population-movement monitor." />
+</head>
+<body>
+  <div id="app" data-theme="light">
+    <!-- ============ Header ============ -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true"></div>
+        <div class="brand-txt">
+          <span class="tag">IOM DTM · Population movement</span>
+          <h1 id="appTitle">Displacement Monitor</h1>
+          <p class="sub" id="appSub">New internal displacement — origin → destination</p>
+          <span class="refresh" id="refreshPill" title="Date the underlying data was built"></span>
+        </div>
+      </div>
+      <div class="controls">
+        <label class="ctl">
+          <span class="ctl-lab">Dataset</span>
+          <select id="countrySel" aria-label="Dataset"></select>
+        </label>
+        <div class="ctl">
+          <span class="ctl-lab" id="periodLab">Period</span>
+          <div class="seg" id="periodSeg" role="group" aria-label="Time period"></div>
+        </div>
+        <button id="themeBtn" class="iconbtn" title="Toggle light / dark" aria-label="Toggle theme">◐</button>
+      </div>
+    </header>
+
+    <!-- ============ Body: rail + map ============ -->
+    <div class="layout">
+      <aside class="rail" id="rail">
+        <section class="kpis" id="kpis" aria-label="Key figures"></section>
+        <section class="card">
+          <div class="card-hd"><h2 id="flowTitle">Top movements</h2><span class="card-sub" id="flowSub"></span></div>
+          <div id="flows" class="flows"></div>
+        </section>
+        <section class="card">
+          <div class="card-hd"><h2 id="trendTitle">Weekly trend</h2><span class="card-sub" id="trendSub"></span></div>
+          <div id="trend" class="trend"></div>
+        </section>
+        <section class="card">
+          <div class="card-hd"><h2 id="barsTitle">By area</h2><span class="card-sub" id="barsSub"></span></div>
+          <div id="bars" class="bars"></div>
+        </section>
+        <p class="src" id="srcNote"></p>
+      </aside>
+
+      <main class="stage">
+        <div class="crumbrow">
+          <div class="crumb" id="crumb"></div>
+          <button id="backBtn" class="backbtn" hidden>← All governorates</button>
+        </div>
+        <div id="map" class="map">
+          <canvas id="deck"></canvas>
+          <div id="maplabels" class="maplabels" aria-hidden="true"></div>
+          <div id="nowebgl" class="nowebgl" hidden>
+            This view needs WebGL, which is unavailable in your browser.
+          </div>
+        </div>
+        <div class="legend" id="legend"></div>
+      </main>
+    </div>
+
+    <div id="tip" class="tip" role="tooltip" aria-hidden="true"></div>
+  </div>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
