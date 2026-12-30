@@ -93,6 +93,20 @@ def _gb(iso3, lvl):
 
 MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"]
 
+def week_grid(maxd):
+    """Sunday–Saturday weeks (IOM's RDT weeks) from 1 January to the week holding `maxd`.
+    The first is cut to start on 1 January (1–3 Jan in 2026), so no day of the year is left out."""
+    import pandas as pd
+    jan1=pd.Timestamp(f"{YEAR}-01-01")
+    cur=jan1-pd.Timedelta(days=(jan1.dayofweek+1)%7)   # the Sunday on or before 1 January
+    weeks=[]
+    while cur<=maxd:
+        s,e=max(cur,jan1),cur+pd.Timedelta(days=6)
+        weeks.append({"start":s.strftime("%Y-%m-%d"),"end":e.strftime("%Y-%m-%d"),
+            "label":f"{s.day} {MON[s.month-1]}–{e.day} {MON[e.month-1]}","i":len(weeks)})
+        cur+=pd.Timedelta(days=7)
+    return weeks
+
 # ========================= YEMEN (flow, district drill) ====================
 def build_yemen():
     import pandas as pd, geopandas as gpd
@@ -121,17 +135,10 @@ def build_yemen():
     g1["pc"]=g1["shapeName"].map(lambda n: next((pc for pc in gov if key(gov[pc]["name"])==key(n)),None))
     gs=g1.dropna(subset=["pc"]).copy(); gs["geometry"]=gs.geometry.simplify(0.01,preserve_topology=True)
     gfeats=[{"type":"Feature","properties":{"pc":r.pc,"name":gov[r.pc]["name"]},"geometry":mapping(r.geometry)} for r in gs.itertuples()]
-    # weeks — RDT weekly grid anchored at YEAR-01-04, generated FORWARD to the newest
-    # event date (capped at today), so a fresher workbook automatically adds weeks.
-    start0=pd.Timestamp(f"{YEAR}-01-04")
+    # weeks run to the newest event date (capped at today), so a fresher workbook adds weeks.
     maxd=min(df["dt"].max(), pd.Timestamp("today").normalize())
     df=df[df["dt"]<=maxd].copy()
-    weeks=[]; i=0; cur=start0
-    while cur<=maxd:
-        e=cur+pd.Timedelta(days=6)
-        weeks.append({"start":cur.strftime("%Y-%m-%d"),"end":e.strftime("%Y-%m-%d"),
-            "label":f"{cur.day} {MON[cur.month-1]}–{e.day} {MON[e.month-1]}","i":i})
-        cur+=pd.Timedelta(days=7); i+=1
+    weeks=week_grid(maxd)
     print(f"  · weeks: {len(weeks)} (through {weeks[-1]['end'] if weeks else 'n/a'})")
     def wi(d):
         for w in weeks:
@@ -179,6 +186,7 @@ def build_yemen():
     return {"country":"Yemen","label":"Rapid Displacement Tracking",
             "subtitle":"New internal displacement (weekly RDT) — origin → destination",
             "iso":"YEM","metric_type":"flow","unit":"households","hh_to_people":HH_TO_PEOPLE,
+            "source":"Rapid Displacement Tracking","data_to":maxd.strftime("%Y-%m-%d"),
             "weeks":weeks,"perweek":perweek,"gov":gov,"geo":{"type":"FeatureCollection","features":gfeats},
             "dcent":dcent,"dgeo":dgeo,"dbbox":dbbox,"total_all":int(df["hh"].sum())}
 
@@ -194,17 +202,19 @@ def find_escalation():
     cands = [p for p in cands if not os.path.basename(p).startswith("~$")]
     return max(cands, key=os.path.getmtime) if cands else None
 
-def _escalation_sheet(xlsx):
-    """Sheet holding the record-level data. DTM renamed it 'compilation' → 'Dataset';
-    fall back to any sheet that has the expected columns."""
+ESC_COLS = ["Displacement Date","Governorate_Pcode","Governorate","District_Pcode","District",
+            "Origin Governorate_Pcode","Origin Governorate","Origin District_Pcode","Origin District",
+            "HH Displaced"]
+def read_escalation(xlsx):
+    """The record-level sheet, found by its columns: DTM varies the sheet name ("compilation",
+    "Dataset") and marks headers differently ("Governorate*", "Governorate*2", "Governorate"),
+    so the "*" markers are dropped before matching."""
     import pandas as pd
-    xl = pd.ExcelFile(xlsx)
-    for s in ("Dataset", "compilation"):
-        if s in xl.sheet_names: return s
-    for s in xl.sheet_names:
-        cols = pd.read_excel(xlsx, sheet_name=s, nrows=0).columns
-        if "Displacement Date" in cols and "HH Displaced*" in cols: return s
-    return xl.sheet_names[0]
+    norm = lambda c: re.sub(r"\s*\*\d*\s*$", "", str(c)).strip()
+    for sh, d in pd.read_excel(xlsx, sheet_name=None).items():
+        d = d.rename(columns=norm)
+        if all(c in d.columns for c in ESC_COLS): return sh, d
+    raise SystemExit(f"  ! {os.path.basename(xlsx)}: no sheet has the columns {ESC_COLS}")
 
 def build_escalation():
     """Daily west-coast escalation displacement → same flow payload as the RDT, but valued
@@ -215,21 +225,27 @@ def build_escalation():
     xlsx = find_escalation()
     if not xlsx:
         print("  · no escalation workbook in scripts/ — skipping"); return None
-    sheet = _escalation_sheet(xlsx)
+    sheet, df = read_escalation(xlsx)
     print(f"  · escalation file: {os.path.basename(xlsx)}  (sheet '{sheet}')")
-    df = pd.read_excel(xlsx, sheet_name=sheet)
     # Households (consistent with the RDT dataset); people shown = HH × 6 (indicative).
-    df["val"] = pd.to_numeric(df["HH Displaced*"], errors="coerce").fillna(0)
+    df["val"] = pd.to_numeric(df["HH Displaced"], errors="coerce").fillna(0)
     df["dt"] = pd.to_datetime(df["Displacement Date"], errors="coerce")
     df = df[(df["dt"] >= f"{YEAR}-01-01") & (df["dt"] <= f"{YEAR}-12-31")].dropna(subset=["dt"]).copy()
     df["dgp"],df["ddp"] = df["Governorate_Pcode"], df["District_Pcode"]
     df["ogp"],df["odp"] = df["Origin Governorate_Pcode"], df["Origin District_Pcode"]
+    # A few records name the origin district but leave its pcode blank: take the pcode the other
+    # records give for that district, or the district view would drop them.
+    known = df.dropna(subset=["odp"]).drop_duplicates(["ogp","Origin District"]).set_index(["ogp","Origin District"])["odp"]
+    blank = df["odp"].isna()
+    df.loc[blank,"odp"] = [known.get(k) for k in zip(df.loc[blank,"ogp"], df.loc[blank,"Origin District"])]
+    if df["odp"].isna().any():
+        print(f"  ! {int(df.loc[df['odp'].isna(),'val'].sum())} households have no origin district pcode; missing from the district view")
     syn={"aden":"adan","alhodeidah":"alhudaydah","hadramawt":"hadhramaut","taiz":"taizz","lahj":"lahij",
          "almaharah":"almahrah","sanaacity":"sana","sanaa":"sana","adali":"addali","marib":"marib",
          "amanatalaseymah":"sana","amanatalasimah":"sana"}
     key=lambda s: syn.get(_norm(s),_norm(s))
     gnames={}
-    for pc,nm in pd.concat([df[["dgp","Governorate*"]].rename(columns={"dgp":"pc","Governorate*":"nm"}),
+    for pc,nm in pd.concat([df[["dgp","Governorate"]].rename(columns={"dgp":"pc","Governorate":"nm"}),
                             df[["ogp","Origin Governorate"]].rename(columns={"ogp":"pc","Origin Governorate":"nm"})]
                            ).dropna().drop_duplicates().itertuples(index=False): gnames[pc]=nm
     g1=_gb("YEM","ADM1"); gk={key(r.shapeName):r for r in g1.itertuples()}
@@ -238,14 +254,9 @@ def build_escalation():
     g1["pc"]=g1["shapeName"].map(lambda n: next((pc for pc in gov if key(gov[pc]["name"])==key(n)),None))
     gs=g1.dropna(subset=["pc"]).copy(); gs["geometry"]=gs.geometry.simplify(0.01,preserve_topology=True)
     gfeats=[{"type":"Feature","properties":{"pc":r.pc,"name":gov[r.pc]["name"]},"geometry":mapping(r.geometry)} for r in gs.itertuples()]
-    start0=pd.Timestamp(f"{YEAR}-01-04"); maxd=min(df["dt"].max(), pd.Timestamp("today").normalize())
+    maxd=min(df["dt"].max(), pd.Timestamp("today").normalize())
     df=df[df["dt"]<=maxd].copy()
-    weeks=[]; i=0; cur=start0
-    while cur<=maxd:
-        e=cur+pd.Timedelta(days=6)
-        weeks.append({"start":cur.strftime("%Y-%m-%d"),"end":e.strftime("%Y-%m-%d"),
-            "label":f"{cur.day} {MON[cur.month-1]}–{e.day} {MON[e.month-1]}","i":i})
-        cur+=pd.Timedelta(days=7); i+=1
+    weeks=week_grid(maxd)
     print(f"  · escalation weeks: {len(weeks)} (through {weeks[-1]['end'] if weeks else 'n/a'})")
     def wi(d):
         for w in weeks:
@@ -254,7 +265,7 @@ def build_escalation():
     g2=_gb("YEM","ADM2"); g2r=g2.copy(); g2r["geometry"]=g2r.geometry.representative_point()
     sj=gpd.sjoin(g2r,g1[["pc","geometry"]],how="left",predicate="within"); g2["govpc"]=sj["pc"].values
     dnames={}
-    for pc,nm in pd.concat([df[["ddp","District*"]].rename(columns={"ddp":"pc","District*":"nm"}),
+    for pc,nm in pd.concat([df[["ddp","District"]].rename(columns={"ddp":"pc","District":"nm"}),
                             df[["odp","Origin District"]].rename(columns={"odp":"pc","Origin District":"nm"})]
                            ).dropna().drop_duplicates().itertuples(index=False): dnames[pc]=nm
     dpc2gov={pc:("YE"+str(pc)[2:4]) for pc in dnames}
@@ -293,6 +304,7 @@ def build_escalation():
             "title":"Yemen Escalation Displacement Tracker",
             "subtitle":"Recent escalation displacement (daily) — origin → destination",
             "iso":"YEM","metric_type":"flow","unit":"households","hh_to_people":HH_TO_PEOPLE,
+            "source":"Displacement Caused by Conflict Escalation dataset","data_to":maxd.strftime("%Y-%m-%d"),
             "weeks":weeks,"perweek":perweek,"gov":gov,"geo":{"type":"FeatureCollection","features":gfeats},
             "dcent":dcent,"dgeo":dgeo,"dbbox":dbbox,"total_all":int(df["val"].sum())}
 

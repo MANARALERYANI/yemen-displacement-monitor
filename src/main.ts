@@ -454,7 +454,7 @@ function updateChrome() {
   $('flowSub').textContent = state.level === 'gov'
     ? (flow ? 'governorate → governorate' : 'origin → present area')
     : 'district → district';
-  $('srcNote').innerHTML = `Source: IOM DTM${flow ? ' — Rapid Displacement Tracking' : ' — DTM API'}. `
+  $('srcNote').innerHTML = `Source: IOM DTM${flow ? ` — ${C.source ?? C.label ?? 'Yemen'}` : ' — DTM API'}. `
     + `Boundaries: geoBoundaries. ${flow ? 'People = households × ' + C.hh_to_people + ' (indicative).' : ''}`;
 
   // last-refresh indicator
@@ -478,7 +478,7 @@ function updateChrome() {
 function updateRefreshPill() {
   const pill = $('refreshPill');
   const built = new Date(DATA.generated + 'T00:00:00');
-  const latest = C.weeks[C.weeks.length - 1]?.end;
+  const latest = C.data_to ?? C.weeks[C.weeks.length - 1]?.end;   // last record, not the end of its week
   const days = Math.floor((Date.now() - built.getTime()) / 86400000);
   const d = (s?: string) => s ? new Date(s + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
   const stale = days > 8 ? 'stale' : days > 3 ? 'aging' : 'fresh';

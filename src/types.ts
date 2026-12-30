@@ -35,6 +35,8 @@ export interface CountryPayload {
   metric_type: MetricType;
   unit: string;                        // "households" | "individuals"
   hh_to_people: number;                // multiplier for indicative people (Yemen=6, stock=1)
+  source?: string;                     // IOM dataset name for the source line
+  data_to?: string;                    // date of the last record (its week may still be running)
   weeks: Week[];
   perweek: PerWeek[];
   gov: Record<string, GovInfo>;

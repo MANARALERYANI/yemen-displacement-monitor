@@ -18,11 +18,15 @@ MENA API countries' data can be pulled but the app's "stock mode" is not built y
 
 ## Data schema (per country payload)
 Common: `country, iso, metric_type ("flow"|"stock"), unit, hh_to_people,
-weeks:[{i,start,end,label}], perweek:[…], gov:{pc:{name,lat,lon}},
+weeks:[{i,start,end,label}], source, data_to, perweek:[…], gov:{pc:{name,lat,lon}},
 geo:<ADM1 FeatureCollection, properties.pc/name>`.
 
 `perweek[i]` = `{ i, total, dest:{gov_pc:value}, flows:[{o,d,hh}],
 reasons:{label:value} }`.  (`hh` is the value in that country's `unit`.)
+
+`data_to` = date of the last record (show this as "latest", not the last week's end);
+`source` = IOM dataset name for the source line. Weeks run Sunday–Saturday; the first is
+cut to 1–3 Jan so the totals match IOM's.
 
 **Yemen only** adds district drill-down:
 - `perweek[i].dflows:[{og,od,dg,dd,hh}]` — origin/dest gov+district pcodes.
